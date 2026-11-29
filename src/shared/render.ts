@@ -4,7 +4,7 @@
  *  2) 전환(xfade/acrossfade)으로 잇고 자막(ASS)·더빙·배경음악(덕킹)을 섞어 MP4
  *  이미지 움직임은 perspective 필터의 소수점 좌표를 써서 떨림이 없다. */
 import type {ComposerProject,SubtitleItem} from './types';
-import {clipDuration,clipSpeed,projectCues,takePosition} from './project';
+import {clipDuration,clipSpeed,projectCues,takePosition,effectiveStyle} from './project';
 import {glowParams,overlayMode,overlaySize} from './overlays';
 import {buildSegments,ignoredEffects,resolveTransition,splineExpr,toneMatrix,type Segment} from './camera';
 import {musicLayers} from './media';
@@ -77,18 +77,34 @@ export function assColor(hex:string|undefined,alpha=0):string{
 export function assTime(sec:number):string{const cs=Math.max(0,Math.round(sec*100));const h=Math.floor(cs/360000),m=Math.floor(cs%360000/6000),s=Math.floor(cs%6000/100),c=cs%100;return `${h}:${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}.${String(c).padStart(2,'0')}`;}
 export function assText(text:string):string{return text.replace(/\r/g,'').replace(/[{}]/g,m=>m==='{'?'(':')').replace(/\\/g,'＼').split('\n').map(s=>s.trim()).filter(Boolean).join('\\N');}
 export function buildAss(p:ComposerProject,cues:SubtitleItem[],w:number,h:number):string{
-  const st=p.subtitle.style||{};const k=h/Math.max(1,p.output.height||h);
-  const size=Math.round((Number(st.size)||52)*k);const margin=Math.round((Number(st.margin_v)||60)*k);
-  const align=st.position==='top'?8:st.position==='center'?5:2;
-  const box=Boolean(st.box);
-  const outline=box?Math.max(2,Math.round(12*k)):Math.round((Number(st.outline??2)||0)*k*10)/10;
-  const outlineColour=box?assColor(st.box_color||'#000000',1-(Number(st.box_opacity??.6))):assColor(st.outline_color||'#000000');
-  const style=['Default',st.font||'Malgun Gothic',size,assColor(st.color||'#FFFFFF'),assColor(st.color||'#FFFFFF'),outlineColour,box?outlineColour:assColor('#000000',.5),
-    st.bold===false?0:-1,0,0,0,100,100,0,0,box?3:1,outline,0,align,Math.round(40*k),Math.round(40*k),margin,1].join(',');
-  const lines=cues.filter(c=>c.end>c.start&&c.text.trim()).map(c=>`Dialogue: 0,${assTime(c.start)},${assTime(c.end)},Default,,0,0,0,,${assText(c.text)}`);
+  const k=h/Math.max(1,p.output.height||h);
+  const makeStyle=(name:string,st:ReturnType<typeof effectiveStyle>)=>{
+    const size=Math.round((Number(st.size)||52)*k);const margin=Math.round((Number(st.margin_v)||60)*k);
+    const align=st.position==='top'?8:st.position==='center'?5:2;
+    const box=Boolean(st.box);
+    const outline=box?Math.max(2,Math.round(12*k)):Math.round((Number(st.outline??2)||0)*k*10)/10;
+    const outlineColour=box?assColor(String(st.box_color||'#000000'),1-(Number(st.box_opacity??.6))):assColor(String(st.outline_color||'#000000'));
+    return ['Style: '+name,st.font||'Malgun Gothic',size,assColor(String(st.color||'#FFFFFF')),assColor(String(st.color||'#FFFFFF')),outlineColour,box?outlineColour:assColor('#000000',.5),
+      st.bold===false?0:-1,0,0,0,100,100,0,0,box?3:1,outline,0,align,Math.round(40*k),Math.round(40*k),margin,1].join(',');
+  };
+  const global=effectiveStyle(p.subtitle.style);
+  const styles=new Map<string,string>();styles.set('Default',makeStyle('Default',global));
+  const keyToName=new Map<string,string>();
+  const lines=cues.filter(c=>c.end>c.start&&c.text.trim()).map(c=>{
+    let styleName='Default';
+    if(c.style&&Object.keys(c.style).length){
+      const key=JSON.stringify(c.style);
+      if(!keyToName.has(key)){
+        styleName=`S${keyToName.size+1}`;
+        keyToName.set(key,styleName);
+        styles.set(styleName,makeStyle(styleName,effectiveStyle(p.subtitle.style,c.style)));
+      }else styleName=keyToName.get(key)!;
+    }
+    return `Dialogue: 0,${assTime(c.start)},${assTime(c.end)},${styleName},,0,0,0,,${assText(c.text)}`;
+  });
   return ['[Script Info]','ScriptType: v4.00+',`PlayResX: ${w}`,`PlayResY: ${h}`,'WrapStyle: 0','ScaledBorderAndShadow: yes','',
     '[V4+ Styles]','Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
-    `Style: ${style}`,'','[Events]','Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',...lines,''].join('\n');
+    ...[...styles.values()],'','[Events]','Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',...lines,''].join('\n');
 }
 
 // ── 1단계: 장면 구간 중간 파일 ──

@@ -1,4 +1,4 @@
-import type {Bgm,Clip,ComposerProject,DubbingTake,SubtitleItem,Transition} from './types';
+import type {Bgm,Clip,ComposerProject,DubbingTake,SubtitleItem,SubtitleStyle,Transition} from './types';
 
 export const DEFAULT_IMAGE_SECONDS=4;
 export const round=(n:number,d=3)=>{const k=10**d;return Math.round(n*k)/k;};
@@ -19,6 +19,17 @@ export const RATIO_SIZES={'16:9':{width:1920,height:1080},'9:16':{width:1080,hei
 export const SHORTS_SAFE_TOP=0.15,SHORTS_SAFE_BOTTOM=0.18;
 /** 세로 프로젝트에서 자막 기본 하단 여백(px, 출력 높이 기준) */
 export function defaultSubtitleMargin(ratio:'16:9'|'9:16'|'1:1'):number{return ratio==='9:16'?120:70;}
+
+/** 전체 자막 모양 + 문장별 덮어쓰기 → 실제 적용 모양 */
+export function effectiveStyle(global:SubtitleStyle|undefined,override?:Record<string,unknown>|null):SubtitleStyle{
+  const base:SubtitleStyle={font:'Malgun Gothic',size:52,color:'#FFFFFF',outline_color:'#000000',position:'bottom',outline:2.5,bold:true,margin_v:70,box:false,box_opacity:.6,...(global||{})};
+  if(!override)return base;
+  const next={...base};
+  for(const [k,v] of Object.entries(override))if(v!=null)(next as Record<string,unknown>)[k]=v;
+  return next;
+}
+/** 문장에 덮어쓰기가 있는지 */
+export function hasStyleOverride(cue:SubtitleItem):boolean{return Boolean(cue.style&&Object.keys(cue.style).length);}
 
 export function createProject(title='제목 없음'):ComposerProject{
   return {version:2,title,output:{width:1920,height:1080,fps:30,fit:'cover',file:'output.mp4',ratio:'16:9'},transition:{type:'crossfade',duration:.5},clips:[],
