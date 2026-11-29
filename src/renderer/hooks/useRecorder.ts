@@ -1,7 +1,9 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {mergeChunks,peakDb,rmsDb} from '../../shared/audio';
 
-export interface MicDevice{id:string;label:string}
+export interface MicDevice{id:string;label:string;preferred?:boolean}
+/** 슈어 MV7+ 등 우선 표시할 장치인지 판별 */
+function isPreferred(label:string){const l=label.toLowerCase();return /shure|mv7|mv7\+/.test(l);}
 /** 오디오 스레드에서 마이크 소리를 2048샘플씩 모아 보낸다 (frame = 오디오 시계 위치) */
 const WORKLET=`class GomoRecorder extends AudioWorkletProcessor{constructor(){super();this.buf=new Float32Array(2048);this.n=0;this.at=0;}
 process(inputs){const ch=inputs[0]&&inputs[0][0];if(ch){for(let i=0;i<ch.length;i++){if(this.n===0)this.at=currentFrame+i;this.buf[this.n++]=ch[i];
@@ -20,7 +22,25 @@ export function useRecorder(){
   /** 녹음 중 조각마다 불림 (크기 dB, 조각 길이, 지금까지 샘플 수) — 연속 녹음의 쉼 감지용 */
   const chunkListener=useRef<((db:number,length:number,total:number,sampleRate:number)=>void)|null>(null);const recRef=useRef(false);const peakRef=useRef(-90);const startedAt=useRef(0);
   const close=useCallback(()=>{streamRef.current?.getTracks().forEach(t=>t.stop());streamRef.current=null;void ctxRef.current?.close().catch(()=>{});ctxRef.current=null;setReady(false);setLevel(-90);},[]);
-  const refreshDevices=useCallback(async()=>{try{const list=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='audioinput');setDevices(list.map((d,i)=>({id:d.deviceId,label:d.label||`마이크 ${i+1}`})));}catch{setDevices([]);}},[]);
+  const refreshDevices=useCallback(async()=>{
+    try{
+      const raw=await navigator.mediaDevices.enumerateDevices();
+      const list=raw.filter(d=>d.kind==='audioinput').map((d,i)=>{
+        const label=d.label||`마이크 ${i+1}`;
+        return {id:d.deviceId,label,preferred:isPreferred(label)};
+      });
+      // 우선 장치(슈어 등)를 위로, 나머지는 원래 순서
+      list.sort((a,b)=>(b.preferred?1:0)-(a.preferred?1:0));
+      setDevices(list);
+      // 저장된 장치가 없거나 목록에 없으면 우선 장치를 자동 선택
+      const saved=localStorage.getItem('studio-mic')||'';
+      const stillThere=list.some(d=>d.id===saved);
+      if(!stillThere){
+        const pref=list.find(d=>d.preferred);
+        if(pref){setDeviceId(pref.id);localStorage.setItem('studio-mic',pref.id);}
+      }
+    }catch{setDevices([]);}
+  },[]);
   /** 마이크 소리 조각 받기 (frame: 이 조각 첫 샘플의 오디오 시계 위치) */
   const onData=useCallback((data:Float32Array,frame:number,sr:number)=>{
     const p=peakDb(data);peakRef.current=Math.max(p,peakRef.current-1.5);
@@ -58,7 +78,16 @@ export function useRecorder(){
       streamRef.current=stream;ctxRef.current=ctx;setReady(true);await refreshDevices();
       const label=stream.getAudioTracks()[0]?.getSettings().deviceId;if(label&&!id)setDeviceId(label);
       return true;
-    }catch(e){setError(e instanceof Error&&e.name==='NotAllowedError'?'마이크 사용이 막혀 있어요. Windows 설정 › 개인 정보 › 마이크에서 앱 접근을 켜 주세요.':e instanceof Error&&e.name==='NotFoundError'?'연결된 마이크를 찾지 못했어요.':`마이크를 열지 못했어요: ${e instanceof Error?e.message:String(e)}`);close();return false;}
+    }catch(e){
+      const msg=e instanceof Error&&e.name==='NotAllowedError'
+        ?'마이크 사용이 막혀 있어요. Windows 설정 › 개인 정보 및 보안 › 마이크에서 이 앱의 접근을 허용해 주세요.'
+        :e instanceof Error&&e.name==='NotFoundError'
+        ?'선택한 마이크를 찾지 못했어요. USB를 다시 꽂거나 다른 포트를 시도한 뒤 「새로고침」을 눌러 주세요.'
+        :e instanceof Error&&e.name==='NotReadableError'
+        ?'마이크를 다른 프로그램이 사용 중이거나 USB 연결이 불안정해요. 다른 앱을 닫고 다시 시도해 주세요.'
+        :`마이크를 열지 못했어요: ${e instanceof Error?e.message:String(e)}`;
+      setError(msg);close();return false;
+    }
   },[deviceId,close,refreshDevices,onData]);
   const choose=useCallback((id:string)=>{setDeviceId(id);localStorage.setItem('studio-mic',id);void open(id);},[open]);
   useEffect(()=>{if(!ready)return;let raf=0;let last=0;const tick=(now:number)=>{if(now-last>60){setLevel(peakRef.current);last=now;}raf=requestAnimationFrame(tick);};raf=requestAnimationFrame(tick);return()=>cancelAnimationFrame(raf);},[ready]);
@@ -73,5 +102,5 @@ export function useRecorder(){
   const beep=useCallback((high=false)=>{const ctx=ctxRef.current;if(!ctx)return;const o=ctx.createOscillator();const g=ctx.createGain();o.frequency.value=high?1320:880;g.gain.setValueAtTime(.12,ctx.currentTime);g.gain.exponentialRampToValueAtTime(.0001,ctx.currentTime+.12);o.connect(g).connect(ctx.destination);o.start();o.stop(ctx.currentTime+.13);},[]);
   const sampleCount=useCallback(()=>totalRef.current,[]);
   const setChunkListener=useCallback((fn:((db:number,length:number,total:number,sampleRate:number)=>void)|null)=>{chunkListener.current=fn;},[]);
-  return {devices,deviceId,choose,ready,open,close,error,level,recording,start,stop,elapsed,beep,sampleCount,setChunkListener};
+  return {devices,deviceId,choose,ready,open,close,error,level,recording,start,stop,elapsed,beep,sampleCount,setChunkListener,refreshDevices};
 }

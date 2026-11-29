@@ -341,7 +341,11 @@ export function DubbingStep({header,actionBar,goto}:{header:ReactNode;actionBar:
   :<div className="editor-stack dub-stack">
     <div className="mic-bar">
       <Mic2 size={16}/>
-      <select aria-label="마이크 선택" value={rec.deviceId} onChange={e=>rec.choose(e.target.value)} disabled={busy}>{!rec.devices.length&&<option value="">기본 마이크</option>}{rec.devices.map(d=><option key={d.id} value={d.id}>{d.label}</option>)}</select>
+      <select aria-label="마이크 선택" value={rec.deviceId} onChange={e=>rec.choose(e.target.value)} disabled={busy}>
+        {!rec.devices.length&&<option value="">마이크를 찾지 못함</option>}
+        {rec.devices.map(d=><option key={d.id} value={d.id}>{d.preferred?'★ ':''}{d.label}</option>)}
+      </select>
+      <button type="button" className="icon-btn" title="마이크 목록 새로고침" aria-label="마이크 목록 새로고침" onClick={()=>void rec.refreshDevices?.()} disabled={busy}><RefreshCw size={14}/></button>
       <LevelMeter db={rec.level} active={rec.ready}/>
       {rec.ready?<span className={`mic-state ${rec.level>-3?'warn':rec.level<-50?'low':'on'}`}>{rec.level>-3?'너무 커요':rec.level<-50?'소리가 작아요':'입력 좋음'}</span>:<Button size="sm" kind="outline" onClick={()=>void rec.open()}>마이크 켜기</Button>}
       <div className="mode-chips" aria-label="지금 녹음 방식">
