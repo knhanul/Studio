@@ -1,6 +1,6 @@
 import {useEffect,useMemo,useRef,useState,type CSSProperties} from 'react';
 import {ChevronFirst,ChevronLeft,ChevronRight,Film,Pause,Play} from 'lucide-react';
-import {clipSpeed,fmt} from '../../shared/project';
+import {clipSpeed,fmt,projectRatio,SHORTS_SAFE_BOTTOM,SHORTS_SAFE_TOP} from '../../shared/project';
 import {buildSegments,cameraAt,TONES,toneMatrix,type Segment} from '../../shared/camera';
 import {drawOverlay,glowParams,overlayMode,overlaySize} from '../../shared/overlays';
 import type {Clip,ComposerProject,SubtitleItem} from '../../shared/types';
@@ -86,8 +86,8 @@ export function SubtitleOverlay({doc,cue,height}:{doc:ComposerProject;cue?:Subti
 /** 미리보기 화면.
  *  time·run 을 주면 편집 화면의 재생 위치 대신 그 시각을 보여 준다 (더빙 녹음: 이 화면만 다시 그려 녹음이 끊기지 않게).
  *  silent 면 영상 원래 소리를 내지 않는다 (마이크에 들어가지 않게) */
-export function Monitor({showTransport=true,time,run,silent=false,subtitleCue}:{showTransport?:boolean;time?:number;run?:boolean;silent?:boolean;
-  /** 자막 대신 이 문장을 크게 강조해 보여 줌 (없으면 그 시각의 자막) */subtitleCue?:SubtitleItem|null}){
+export function Monitor({showTransport=true,time,run,silent=false,subtitleCue,showSafeZone}:{showTransport?:boolean;time?:number;run?:boolean;silent?:boolean;
+  /** 자막 대신 이 문장을 크게 강조해 보여 줌 (없으면 그 시각의 자막) */subtitleCue?:SubtitleItem|null;showSafeZone?:boolean}){
   const ed=useEditor();const {doc,tracks,total,urls,seek,setPlaying,cues}=ed;
   const playhead=time??ed.playhead;const playing=run??ed.playing;
   const [boxRef,box]=useElementSize<HTMLDivElement>();
@@ -108,6 +108,8 @@ export function Monitor({showTransport=true,time,run,silent=false,subtitleCue}:{
   }
   const cue=subtitleCue===undefined?cues.find(c=>playhead>=c.start&&playhead<c.end):subtitleCue||undefined;
   const jump=(d:number)=>{const idx=Math.max(0,Math.min(tracks.length-1,cur+d));if(tracks[idx])seek(tracks[idx].start);};
+  const ratio=projectRatio(doc);
+  const showSafe=showSafeZone??(ratio==='9:16');
   return <div className="monitor">
     <div className="monitor-stage" ref={boxRef}>
       <div className="monitor-frame" style={{width:fw,height:fh}}><ToneDefs/>
@@ -115,6 +117,10 @@ export function Monitor({showTransport=true,time,run,silent=false,subtitleCue}:{
         {layers.map(l=><SegmentLayer key={`seg-${l.seg.index}-${l.seg.file}`} doc={doc} seg={l.seg} urls={urls} local={playhead-l.seg.startFrame/fps} style={l.style} playing={playing} visible={l.visible} silent={silent} frameH={fh}/>)}
         {veil&&<div className="monitor-layer" style={{zIndex:4,...veil}}/>}
         <SubtitleOverlay doc={doc} cue={cue} height={fh}/>
+        {showSafe&&ratio==='9:16'&&<>
+          <div className="safe-zone-top" style={{height:`${SHORTS_SAFE_TOP*100}%`}} title="숏츠 안전 영역 (상단 UI)"/>
+          <div className="safe-zone-bottom" style={{height:`${SHORTS_SAFE_BOTTOM*100}%`}} title="숏츠 안전 영역 (하단 UI·자막 권장 위치)"/>
+        </>}
       </div>
     </div>
     {showTransport&&<div className="transport">

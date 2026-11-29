@@ -48,7 +48,7 @@ export interface AudioCue {
   [key:string]:unknown
 }
 export interface ComposerProject {
-  version:number;title:string;clips:Clip[];output:{width:number;height:number;fps:number;fit:string;file:string;background?:string;[key:string]:unknown};
+  version:number;title:string;clips:Clip[];output:{width:number;height:number;fps:number;fit:string;file:string;background?:string;/** 창작실에서 넘어온 화면 비율 (16:9 · 9:16 · 1:1). 없으면 가로세로로 추론 */ratio?:'16:9'|'9:16'|'1:1';[key:string]:unknown};
   transition:Transition;subtitle:Subtitle;bgm:Bgm;
   /** 창작실 효과 규격 이름 (gomo.effects.v1) */
   effects_spec?:string;

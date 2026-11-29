@@ -94,10 +94,13 @@ export function mergeLibrary(...lists:(MediaItem[]|undefined|null)[]):MediaItem[
 
 /** 창작실 project.json → 편집 프로젝트(v2). composer_project.json이 없을 때(미디어가 덜 연결된 패키지) 쓴다.
  *  영상 장면에 동영상이 아직 없으면 기준 이미지로, 장면 미디어가 없으면 같은 장면 이름의 파일로 채운다. */
-export function fromCreatorProject(cp:CreatorProject):{project:ComposerProject;skipped:string[];fallbacks:string[]}{
+export function fromCreatorProject(cp:CreatorProject):{project:ComposerProject;skipped:string[];fallbacks:string[];notice?:string}{
   const p=createProject(cp.brief?.title||'제목 없음');
   const ratio=cp.brief?.aspectRatio;
-  if(ratio==='9:16'){p.output.width=1080;p.output.height=1920;}else if(ratio==='1:1'){p.output.width=1080;p.output.height=1080;}
+  let notice:string|undefined;
+  if(ratio==='9:16'){p.output.width=1080;p.output.height=1920;p.output.ratio='9:16';}
+  else if(ratio==='1:1'){p.output.width=1080;p.output.height=1080;p.output.ratio='1:1';}
+  else {p.output.ratio='16:9'; if(!ratio)notice='창작실 패키지에 화면 비율 정보가 없어 기본값 16:9(가로)로 설정했어요.';}
   const library=libraryFromCreator(cp);p.media_library=library;
   const scenes=cp.scenes||[];const assets=cp.assets||[];
   const fileOf=(id?:string|null)=>{const a=id?assets.find(x=>x.id===id):undefined;return a?norm(a.relativePath):null;};
@@ -124,9 +127,11 @@ export function fromCreatorProject(cp:CreatorProject):{project:ComposerProject;s
     cursor+=dur;
   }
   p.subtitle.items=items;
+  // 세로(숏츠)일 때 자막이 하단 UI에 가리지 않도록 여백을 조금 늘린다
+  if(p.output.ratio==='9:16'){p.subtitle.style={...p.subtitle.style,margin_v:Math.max(Number(p.subtitle.style?.margin_v)||70,120)};}
   const music=packageBgm(library,cp);
   if(music&&kindOfFile(music)==='audio')p.bgm={...p.bgm,file:music};
-  return {project:p,skipped,fallbacks};
+  return {project:p,skipped,fallbacks,notice};
 }
 
 /** 열린 프로젝트에 보관함을 붙이고, 장면 클립에 장면 ID·기준 이미지를 채운다 (이미 있는 값은 그대로) */
