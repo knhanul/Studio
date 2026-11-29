@@ -1,6 +1,6 @@
 import {useEffect,useMemo,useRef,useState,type CSSProperties} from 'react';
 import {ChevronFirst,ChevronLeft,ChevronRight,Film,Pause,Play} from 'lucide-react';
-import {clipSpeed,fmt,projectRatio,SHORTS_SAFE_BOTTOM,SHORTS_SAFE_TOP} from '../../shared/project';
+import {clipSpeed,fmt,projectRatio,SHORTS_SAFE_BOTTOM,SHORTS_SAFE_TOP,effectiveStyle} from '../../shared/project';
 import {buildSegments,cameraAt,TONES,toneMatrix,type Segment} from '../../shared/camera';
 import {drawOverlay,glowParams,overlayMode,overlaySize} from '../../shared/overlays';
 import type {Clip,ComposerProject,SubtitleItem} from '../../shared/types';
@@ -76,7 +76,7 @@ function ToneDefs(){return <svg className="monitor-defs" aria-hidden="true" widt
 /** 자막 미리보기: 렌더(ASS)와 같은 크기 비율·위치 */
 export function SubtitleOverlay({doc,cue,height}:{doc:ComposerProject;cue?:SubtitleItem;height:number}){
   if(!cue||doc.subtitle.burn_in===false)return null;
-  const st=doc.subtitle.style||{};const k=height/Math.max(1,doc.output.height||1080);
+  const st=effectiveStyle(doc.subtitle.style,cue.style);const k=height/Math.max(1,doc.output.height||1080);
   const size=Math.max(8,(Number(st.size)||52)*k);const o=Math.max(0,(Number(st.outline??2))*k);const oc=String(st.outline_color||'#000000');
   const shadow=o>0&&!st.box?[[-1,-1],[1,-1],[-1,1],[1,1],[0,-1],[0,1],[-1,0],[1,0]].map(([x,y])=>`${x*o}px ${y*o}px 0 ${oc}`).join(','):'none';
   const pos=st.position==='top'?{top:(Number(st.margin_v)||60)*k}:st.position==='center'?{top:'50%',transform:'translateY(-50%)'}:{bottom:(Number(st.margin_v)||60)*k};
