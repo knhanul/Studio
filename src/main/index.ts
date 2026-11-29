@@ -106,22 +106,22 @@ async function openFolder(folder:string):Promise<ProjectState>{
   if(existsSync(composer)){const s=await openJson(composer);return {...s,notice:`고모 창작실 작품 「${s.data.title}」을(를) 불러왔어요.${libraryNote(s.data)}${s.notice?' '+s.notice:''}`};}
   const creator=await readCreator(folder);
   if(creator){
-    const {project,skipped,fallbacks}=fromCreatorProject(creator);
+    const {project,skipped,fallbacks,notice:ratioNotice}=fromCreatorProject(creator);
     if(!project.clips.length)throw new Error('창작실 패키지에 이미지·영상이 있는 장면이 없어요. 창작실 미디어 보관함에서 장면 미디어를 먼저 만들어 주세요.');
     await fillSubtitles(project,folder);await fillVideoDurations(project,folder);
     const doc=await withLibrary(project,folder);
     const s=await save(doc,composer);
     const extra=[fallbacks.length?`미디어가 연결되지 않은 장면 ${fallbacks.length}개는 같은 장면의 파일로 채웠어요.`:'',skipped.length?`미디어가 없는 장면 ${skipped.length}개(${skipped.slice(0,4).join(', ')})는 빠졌어요.`:''].filter(Boolean).join(' ');
-    return {...s,data:doc,notice:`고모 창작실 작품 「${doc.title}」을(를) 편집 프로젝트로 바꿨어요.${libraryNote(doc)}${extra?' '+extra:''}`};
+    return {...s,data:doc,notice:`고모 창작실 작품 「${doc.title}」을(를) 편집 프로젝트로 바꿨어요.${libraryNote(doc)}${extra?' '+extra:''}${ratioNotice?' '+ratioNotice:''}`};
   }
   const handoffFile=path.join(folder,'gomo-handoff.json');
   if(existsSync(handoffFile)){
     const raw=JSON.parse((await readFile(handoffFile,'utf8')).replace(/^\uFEFF/,''));
     if(!isCreatorHandoff(raw))throw new Error('gomo-handoff.json 형식을 읽을 수 없어요.');
-    let doc=fromCreatorHandoff(raw);
-    if(!doc.clips.length)throw new Error('창작실 패키지에 이미지·영상이 연결된 장면이 없어요. 창작실 미디어 보관함에서 장면 미디어를 먼저 연결해 주세요.');
-    await fillSubtitles(doc,folder);await fillVideoDurations(doc,folder);doc=await withLibrary(doc,folder);
-    const s=await save(doc,composer);return {...s,notice:`고모 창작실 패키지를 편집 프로젝트로 바꿔 composer_project.json으로 저장했어요.${libraryNote(doc)}`};
+    const {project:handoffDoc,notice:handoffNotice}=fromCreatorHandoff(raw);
+    if(!handoffDoc.clips.length)throw new Error('창작실 패키지에 이미지·영상이 연결된 장면이 없어요. 창작실 미디어 보관함에서 장면 미디어를 먼저 연결해 주세요.');
+    await fillSubtitles(handoffDoc,folder);await fillVideoDurations(handoffDoc,folder);const doc=await withLibrary(handoffDoc,folder);
+    const s=await save(doc,composer);return {...s,notice:`고모 창작실 패키지를 편집 프로젝트로 바꿔 composer_project.json으로 저장했어요.${libraryNote(doc)}${handoffNotice?' '+handoffNotice:''}`};
   }
   const jsons=(await readdir(folder).catch(()=>[] as string[])).filter(n=>/^(project|.*composer.*)\.json$/i.test(n));
   for(const n of jsons){try{return await openJson(path.join(folder,n));}catch{/* 다음 후보 */}}

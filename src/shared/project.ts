@@ -4,8 +4,24 @@ export const DEFAULT_IMAGE_SECONDS=4;
 export const round=(n:number,d=3)=>{const k=10**d;return Math.round(n*k)/k;};
 export const clamp=(v:number,min:number,max:number)=>Math.min(max,Math.max(min,v));
 
+/** 현재 프로젝트의 화면 비율을 추론한다 (저장된 ratio 우선, 없으면 가로세로로) */
+export function projectRatio(d:ComposerProject):'16:9'|'9:16'|'1:1'{
+  if(d.output.ratio)return d.output.ratio;
+  const w=d.output.width||1920,h=d.output.height||1080;
+  if(Math.abs(w/h-16/9)<.05)return '16:9';
+  if(Math.abs(w/h-9/16)<.05)return '9:16';
+  if(Math.abs(w/h-1)<.05)return '1:1';
+  return w>h?'16:9':'9:16';
+}
+/** 비율에 맞는 기본 해상도 */
+export const RATIO_SIZES={'16:9':{width:1920,height:1080},'9:16':{width:1080,height:1920},'1:1':{width:1080,height:1080}} as const;
+/** 숏츠 안전 영역 (상·하단 %). UI 버튼에 가리지 않도록 */
+export const SHORTS_SAFE_TOP=0.15,SHORTS_SAFE_BOTTOM=0.18;
+/** 세로 프로젝트에서 자막 기본 하단 여백(px, 출력 높이 기준) */
+export function defaultSubtitleMargin(ratio:'16:9'|'9:16'|'1:1'):number{return ratio==='9:16'?120:70;}
+
 export function createProject(title='제목 없음'):ComposerProject{
-  return {version:2,title,output:{width:1920,height:1080,fps:30,fit:'cover',file:'output.mp4'},transition:{type:'crossfade',duration:.5},clips:[],
+  return {version:2,title,output:{width:1920,height:1080,fps:30,fit:'cover',file:'output.mp4',ratio:'16:9'},transition:{type:'crossfade',duration:.5},clips:[],
     subtitle:{offset:0,burn_in:true,items:[],style:{font:'Malgun Gothic',size:52,color:'#FFFFFF',position:'bottom',outline:2.5,box:false,margin_v:70}},
     bgm:{file:null,volume:.25,loop:true,duck_under_voice:true,duck_ratio:6,fade_in:1,fade_out:2},dubbing:{folder:'takes',takes:[],volume:1},tracks:{}};
 }
@@ -159,10 +175,13 @@ export interface CreatorHandoff{schema?:string;title?:string;output?:{ratio?:str
 export function isCreatorHandoff(raw:unknown):raw is CreatorHandoff{return Boolean(raw&&typeof raw==='object'&&typeof (raw as CreatorHandoff).schema==='string'&&(raw as CreatorHandoff).schema!.startsWith('creator.handoff'));}
 const mediaKind=(file:string):'image'|'video'|null=>/\.(png|jpe?g|webp|bmp|gif)$/i.test(file)?'image':/\.(mp4|mov|webm|m4v|mkv)$/i.test(file)?'video':null;
 /** 창작실 gomo-handoff.json → 편집 프로젝트(v2). composer_project.json이 없을 때 쓴다 */
-export function fromCreatorHandoff(h:CreatorHandoff):ComposerProject{
+export function fromCreatorHandoff(h:CreatorHandoff):{project:ComposerProject;notice?:string}{
   const p=createProject(h.title||'제목 없음');
   const ratio=h.output?.ratio;
-  if(ratio==='9:16'){p.output.width=1080;p.output.height=1920;}else if(ratio==='1:1'){p.output.width=1080;p.output.height=1080;}
+  let notice:string|undefined;
+  if(ratio==='9:16'){p.output.width=1080;p.output.height=1920;p.output.ratio='9:16';}
+  else if(ratio==='1:1'){p.output.width=1080;p.output.height=1080;p.output.ratio='1:1';}
+  else {p.output.ratio='16:9'; if(!ratio)notice='창작실 패키지에 화면 비율 정보가 없어 기본값 16:9(가로)로 설정했어요.';}
   const scenes=h.scenes||[];
   const order=(h.assembly?.clips?.length?h.assembly.clips:scenes.map(s=>({sceneId:s.id,durationSec:s.durationSec||DEFAULT_IMAGE_SECONDS,transition:undefined as string|undefined})));
   let cursor=0;const items:SubtitleItem[]=[];
@@ -178,9 +197,11 @@ export function fromCreatorHandoff(h:CreatorHandoff):ComposerProject{
     cursor+=dur;
   }
   p.subtitle.items=items;
+  // 세로(숏츠)일 때 자막이 하단 UI에 가리지 않도록 여백을 조금 늘린다
+  if(p.output.ratio==='9:16'){p.subtitle.style={...p.subtitle.style,margin_v:Math.max(Number(p.subtitle.style?.margin_v)||70,120)};}
   const music=h.media?.find(m=>m.id===h.assembly?.bgmAssetId&&m.kind==='audio');
   if(music)p.bgm={...p.bgm,file:music.path};
-  return p;
+  return {project:p,notice};
 }
 
 // ── 미리보기 움직임 (렌더의 perspective 식과 같은 경로) ──────

@@ -1,17 +1,25 @@
 import {useEffect,useState,type ReactNode} from 'react';
 import {AlertTriangle,CheckCircle2,Clapperboard,Clock3,ExternalLink,Film,FolderOpen,Loader2,Mic2,Music2,Captions,Settings2,X} from 'lucide-react';
-import {fmt,round,takeForCue} from '../../shared/project';
+import {fmt,round,takeForCue,projectRatio,RATIO_SIZES,totalDuration} from '../../shared/project';
 import type {FfmpegStatus,RenderEvent} from '../../shared/types';
 import {StepLayout} from '../components/Shell';
 import {Button,Field,Toggle} from '../components/UI';
 import {fileName,useEditor} from '../editor';
 
 export interface RenderState{busy:boolean;draft:boolean;progress:number;message:string;output:string;error:string;phase:RenderEvent['phase']|'idle'}
-const SIZES=[{id:'1920x1080',label:'가로 영상 1920×1080 (유튜브)'},{id:'1280x720',label:'가로 영상 1280×720 (가볍게)'},{id:'1080x1920',label:'세로 영상 1080×1920 (쇼츠·릴스)'},{id:'1080x1080',label:'정사각형 1080×1080'}];
+const PRESETS=[
+  {id:'shorts',label:'숏츠용 (9:16 · 1080×1920)',ratio:'9:16' as const,size:'1080x1920'},
+  {id:'youtube',label:'일반 유튜브 (16:9 · 1920×1080)',ratio:'16:9' as const,size:'1920x1080'},
+  {id:'square',label:'정사각형 (1:1 · 1080×1080)',ratio:'1:1' as const,size:'1080x1080'}
+];
 function Kpi({icon,value,label,warn}:{icon:ReactNode;value:string;label:string;warn?:boolean}){return <div className={`kpi ${warn?'kpi-warn':''}`}><div className="kpi-icon">{icon}</div><div><strong>{value}</strong><span>{label}</span></div></div>;}
 export function ExportStep({header,actionBar,render,onCancel,ffmpeg,openSettings}:{header:ReactNode;actionBar:ReactNode;render:RenderState;onCancel:()=>void;ffmpeg:FfmpegStatus|null;openSettings:()=>void}){
   const {doc,commit,total}=useEditor();
   const cues=doc.subtitle.items||[];const recorded=cues.filter(c=>takeForCue(doc,c.index)).length;
+  const ratio=projectRatio(doc);
+  const totalSec=totalDuration(doc);
+  const isShorts=ratio==='9:16';
+  const longForShorts=isShorts&&totalSec>60;
   const sizeId=`${doc.output.width}x${doc.output.height}`;
   const [resultUrl,setResultUrl]=useState('');
   useEffect(()=>{let dead=false;if(render.phase==='done'&&render.output)void window.compose.render.url(render.output).then(u=>{if(!dead)setResultUrl(u+'?t='+Date.now());});else if(render.busy)setResultUrl('');return()=>{dead=true;};},[render.phase,render.output,render.busy]);
@@ -39,7 +47,14 @@ export function ExportStep({header,actionBar,render,onCancel,ffmpeg,openSettings
       </div>
       <aside className="panel export-settings">
         <h3>출력 설정</h3>
-        <Field label="화면 크기"><select value={SIZES.some(s=>s.id===sizeId)?sizeId:'custom'} disabled={render.busy} onChange={e=>{const [w,h]=e.target.value.split('x').map(Number);if(w&&h)commit(p=>{p.output.width=w;p.output.height=h;return p;});}}>{SIZES.map(s=><option key={s.id} value={s.id}>{s.label}</option>)}{!SIZES.some(s=>s.id===sizeId)&&<option value="custom">지금 설정 {doc.output.width}×{doc.output.height}</option>}</select></Field>
+        <Field label="내보내기 프리셋">
+          <select value={PRESETS.find(p=>p.ratio===ratio&&p.size===sizeId)?.id||'custom'} disabled={render.busy} onChange={e=>{
+            const pr=PRESETS.find(x=>x.id===e.target.value);if(!pr)return;
+            commit(p=>{p.output.ratio=pr.ratio;p.output.width=RATIO_SIZES[pr.ratio].width;p.output.height=RATIO_SIZES[pr.ratio].height;return p;});
+          }}>{PRESETS.map(p=><option key={p.id} value={p.id}>{p.label}</option>)}<option value="custom">사용자 지정 {doc.output.width}×{doc.output.height}</option></select>
+        </Field>
+        {longForShorts&&<div className="inline-notice warn-notice"><AlertTriangle size={16}/><span>숏츠(9:16)인데 길이가 {fmt(totalSec)}입니다. YouTube Shorts는 60초 이하를 권장합니다. 장면 길이를 줄이거나 핵심만 남기는 것을 고려해 보세요.</span></div>}
+        {ratio!=='9:16'&&sizeId==='1080x1920'&&<div className="inline-notice warn-notice"><AlertTriangle size={16}/><span>화면 비율과 해상도가 맞지 않습니다. 프리셋을 다시 선택해 주세요.</span></div>}
         <Field label="초당 화면 수"><select value={String(doc.output.fps)} disabled={render.busy} onChange={e=>commit(p=>{p.output.fps=Number(e.target.value);return p;})}>{[24,25,30,60].map(f=><option key={f} value={f}>{f}fps{f===30?' (추천)':''}</option>)}</select></Field>
         <Field label="파일 이름" description="프로젝트 폴더 안에 저장돼요."><input value={doc.output.file} disabled={render.busy} onChange={e=>commit(p=>{p.output.file=e.target.value.replace(/[\\/:*?"<>|]/g,'');return p;})} onBlur={()=>{if(!/\.mp4$/i.test(doc.output.file))commit(p=>{p.output.file=(p.output.file||'output').replace(/\.[^.]*$/,'')+'.mp4';return p;});}}/></Field>
         <Toggle label="영상 처음에 서서히 밝아지기" checked={Number(doc.output.fade_in)>0} onChange={v=>commit(p=>{p.output.fade_in=v?1:0;return p;})}/>
