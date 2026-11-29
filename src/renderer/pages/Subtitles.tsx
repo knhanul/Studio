@@ -1,4 +1,4 @@
-import {useState,type ReactNode} from 'react';
+import {useState,useEffect,type ReactNode} from 'react';
 import {Download,Mic2,Plus,Trash2,Upload} from 'lucide-react';
 import {fmt,fromSrt,nextCueIndex,parseTime,round,sortCues,takeForCue,takeLength,effectiveStyle,hasStyleOverride} from '../../shared/project';
 import type {SubtitleItem,SubtitleStyle} from '../../shared/types';
@@ -26,7 +26,24 @@ export function SubtitlesStep({header,actionBar}:{header:ReactNode;actionBar:Rea
       return {...c,style:{...(c.style||{}),...x}};
     });return p;});
   };
-  const FONTS=['Malgun Gothic','Arial','NanumGothic','Noto Sans KR','맑은 고딕','굴림'];
+  const [fonts,setFonts]=useState<string[]>(['Malgun Gothic','맑은 고딕']);
+  useEffect(()=>{
+    let dead=false;
+    (async()=>{
+      try{
+        if(!('queryLocalFonts' in window))return;
+        const list=await (window as any).queryLocalFonts();
+        const hangul=/[가-힣]/;
+        const koreanHints=/malgun|nanum|noto|pretendard|spoqa|gowun|ibm plex|black han|do hyeon|jua|stylish|yeon|gamja|gaegu|hi melody|kirang|poor story|single day|song myung|sunflower|gothic a1|noto sans kr|noto serif kr/i;
+        const raw=list.map((f:any)=>String(f.family||''));
+        const filtered=raw.filter((n:string)=>hangul.test(n)||koreanHints.test(n));
+        const names=(Array.from(new Set(filtered)) as string[]).sort((a,b)=>a.localeCompare(b,'ko'));
+        if(!dead&&names.length)setFonts(names);
+      }catch(e){/* 권한 거부 또는 미지원 시 기본 목록 유지 */}
+    })();
+    return()=>{dead=true;};
+  },[]);
+  const FONTS=fonts;
   const add=()=>{const idx=nextCueIndex(doc);const start=round(playhead-off);commit(p=>{p.subtitle.items=sortCues([...(p.subtitle.items||[]),{index:idx,start,end:round(start+2.5),text:''}]);return p;});setSelectedCue(idx);};
   const importSrt=async()=>{const text=await window.compose.subtitle.importSrt();if(!text)return;const list=fromSrt(text);if(!list.length)return toast('SRT에서 자막을 찾지 못했어요.','error');if(items.length&&!confirm(`지금 자막 ${items.length}개를 SRT 자막 ${list.length}개로 바꿀까요? (문장별 녹음 연결은 번호 기준으로 유지돼요)`))return;commit(p=>{p.subtitle.items=list;return p;});toast(`자막 ${list.length}개를 불러왔어요.`,'success');};
   const panel=<SidePanel title="자막" className="wide-panel" head={<Segmented label="자막 보기" value={tab} options={[{id:'text',label:'문장'},{id:'style',label:'모양'}]} onChange={setTab}/>}>
